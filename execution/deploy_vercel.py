@@ -25,7 +25,7 @@ from pathlib import Path
 # Map site names to their HTML files (relative to PROJECT_ROOT)
 SITE_MAP = {
     "jinxa": "jinxa.html",
-    "automai": "automai.html",
+    "automai": "index.html",
 }
 
 # Project root (where this script lives in execution/)
@@ -142,11 +142,25 @@ def prepare_deploy(site: str):
     # Ensure deploy directory exists (do NOT wipe — preserves manually-placed assets like image.png)
     DEPLOY_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Copy HTML file as index.html
+    # Copy entry HTML as index.html
     src_file = PROJECT_ROOT / SITE_MAP[site]
     dst_file = DEPLOY_DIR / "index.html"
     shutil.copy2(src_file, dst_file)
     print(f"  Copied: {src_file.name} -> {dst_file}")
+
+    # Track sibling HTML files (legal pages etc.) that must keep their own routes
+    # and not be rewritten to index.html by the SPA catch-all.
+    sibling_html_names = []
+    entry_name = SITE_MAP[site]
+    for asset in PROJECT_ROOT.glob("*.html"):
+        if asset.name == entry_name:
+            continue  # already copied as index.html
+        # Skip files that belong to OTHER sites in SITE_MAP (e.g. jinxa.html when deploying automai)
+        if asset.name in SITE_MAP.values():
+            continue
+        shutil.copy2(asset, DEPLOY_DIR / asset.name)
+        sibling_html_names.append(asset.name)
+        print(f"  Copied page: {asset.name}")
 
     # Copy any static assets from PROJECT_ROOT that don't have dedicated handling
     # (e.g. image.png placed next to the HTML source)
@@ -156,14 +170,29 @@ def prepare_deploy(site: str):
     for asset in PROJECT_ROOT.glob("*.jpg"):
         shutil.copy2(asset, DEPLOY_DIR / asset.name)
         print(f"  Copied asset: {asset.name}")
+    for asset in PROJECT_ROOT.glob("*.svg"):
+        shutil.copy2(asset, DEPLOY_DIR / asset.name)
+        print(f"  Copied asset: {asset.name}")
 
-    # Create vercel.json — deploy all files and route unknown paths to index.html
-    # Build explicit static routes for every image copied to DEPLOY_DIR
+    # Copy SEO/robots/sitemap if present
+    for plain in ("robots.txt", "sitemap.xml"):
+        plain_path = PROJECT_ROOT / plain
+        if plain_path.exists():
+            shutil.copy2(plain_path, DEPLOY_DIR / plain)
+            print(f"  Copied: {plain}")
+
+    # Create vercel.json — explicit static routes for every static asset & sibling page
+    # MUST come before the SPA catch-all, otherwise /mentions-legales.html gets
+    # rewritten to /index.html.
     asset_routes = []
-    for asset in DEPLOY_DIR.glob("*.png"):
-        asset_routes.append({"src": f"/{asset.name}", "dest": f"/{asset.name}"})
-    for asset in DEPLOY_DIR.glob("*.jpg"):
-        asset_routes.append({"src": f"/{asset.name}", "dest": f"/{asset.name}"})
+    for ext in ("*.png", "*.jpg", "*.svg"):
+        for asset in DEPLOY_DIR.glob(ext):
+            asset_routes.append({"src": f"/{asset.name}", "dest": f"/{asset.name}"})
+    for plain in ("robots.txt", "sitemap.xml"):
+        if (DEPLOY_DIR / plain).exists():
+            asset_routes.append({"src": f"/{plain}", "dest": f"/{plain}"})
+    for html_name in sibling_html_names:
+        asset_routes.append({"src": f"/{html_name}", "dest": f"/{html_name}"})
 
     vercel_config = {
         "version": 2,
@@ -185,7 +214,7 @@ def prepare_deploy(site: str):
     config_file = DEPLOY_DIR / "vercel.json"
     with open(config_file, "w") as f:
         json.dump(vercel_config, f, indent=2)
-    print(f"  Created: vercel.json")
+    print(f"  Created: vercel.json ({len(asset_routes)} static routes)")
 
     return DEPLOY_DIR
 

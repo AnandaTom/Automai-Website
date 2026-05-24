@@ -25,3 +25,10 @@ node_modules/
 *.png
 nul
 .playwright-mcp/
+
+# Whitelist site assets (override the *.png rule above)
+!og-image.png
+!favicon.png
+!apple-touch-icon.png
+!Moi_2025_Pro.png
+!midtouch-logo.png
